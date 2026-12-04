@@ -8,8 +8,8 @@ android {
     defaultConfig {
         minSdk 26
         targetSdk 34
-        versionCode 12
-        versionName '2.6-rules'
+        versionCode 13
+        versionName '2.7-reconnect'
     }
 
     flavorDimensions 'role'
@@ -32,10 +32,21 @@ android {
         }
     }
 
+    signingConfigs {
+        release {
+            if (System.getenv("ANDROID_KEYSTORE_PATH") != null) {
+                storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig System.getenv("ANDROID_KEYSTORE_PATH") != null ? signingConfigs.release : signingConfigs.debug
         }
     }
 

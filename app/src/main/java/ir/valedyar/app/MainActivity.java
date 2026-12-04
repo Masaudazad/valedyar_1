@@ -5,13 +5,17 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.text.method.DigitsKeyListener;
 import android.view.Gravity;
@@ -29,6 +33,7 @@ import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.ValueEventListener;
 
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -76,6 +81,9 @@ public class MainActivity extends Activity {
     private LinearLayout dbBanner;
     private boolean dbHelpShown;
     private boolean dbFixPending;
+    private boolean authInProgress;
+    private boolean authErrorShown;
+    private int codePublishToken;
 
     private EditText codeInput;
     private TextView childStatus;
@@ -171,7 +179,7 @@ public class MainActivity extends Activity {
     }
 
     private void footer() {
-        TextView footer = text("والدیار • کنترل والدین هوشمند • نسخه ۲.۶", 11, false, MUTED);
+        TextView footer = text("والدیار • کنترل والدین هوشمند • نسخه ۲.۷", 11, false, MUTED);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(22), 0, dp(30));
         root.addView(footer);
@@ -249,19 +257,82 @@ public class MainActivity extends Activity {
     }
 
     private void startFirebase() {
+        if (authInProgress) return;
+        authInProgress = true;
         try {
             FirebaseDb.init(this);
             auth = FirebaseDb.auth();
             db = FirebaseDb.root();
-            if (auth.getCurrentUser() != null) onAuthenticated();
-            else auth.signInAnonymously().addOnCompleteListener(task -> {
-                if (task.isSuccessful()) onAuthenticated();
-                else toast("ورود به سرویس ابری ناموفق بود: " + (task.getException() == null
-                        ? "خطای نامشخص" : task.getException().getLocalizedMessage()));
-            });
+            if (auth.getCurrentUser() != null) {
+                authInProgress = false;
+                authErrorShown = false;
+                onAuthenticated();
+            } else {
+                auth.signInAnonymously().addOnCompleteListener(task -> {
+                    authInProgress = false;
+                    if (task.isSuccessful()) {
+                        authErrorShown = false;
+                        onAuthenticated();
+                    } else {
+                        Exception error = task.getException();
+                        showAuthError(error == null ? "خطای نامشخص" : FirebaseDb.friendly(error));
+                    }
+                });
+            }
         } catch (Exception e) {
-            toast("راه‌اندازی Firebase ناموفق بود: " + e.getLocalizedMessage());
+            authInProgress = false;
+            showAuthError(e.getLocalizedMessage() == null ? "خطای نامشخص" : e.getLocalizedMessage());
         }
+    }
+
+    private void setStatus(String value, int color) {
+        if (statusLabel != null) {
+            statusLabel.setText(value);
+            statusLabel.setTextColor(color);
+        }
+    }
+
+    private String appSha1() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(
+                    getPackageName(), PackageManager.GET_SIGNATURES);
+            Signature[] signatures = info.signatures;
+            if (signatures == null || signatures.length == 0) return "نامشخص";
+            MessageDigest digest = MessageDigest.getInstance("SHA-1");
+            byte[] hash = digest.digest(signatures[0].toByteArray());
+            StringBuilder builder = new StringBuilder();
+            for (byte b : hash) builder.append(String.format(Locale.US, "%02X", b));
+            return builder.toString();
+        } catch (Exception e) {
+            return "نامشخص";
+        }
+    }
+
+    private void showAuthError(String message) {
+        setStatus("وضعیت: اتصال به Firebase برقرار نشد", DANGER);
+        if (isChild) {
+            if (!authErrorShown) {
+                authErrorShown = true;
+                toast("اتصال به Firebase برقرار نشد: " + message);
+            }
+            return;
+        }
+        if (authErrorShown || isFinishing()) return;
+        authErrorShown = true;
+        new AlertDialog.Builder(this)
+                .setTitle("ورود به Firebase ناموفق بود")
+                .setMessage("کد جفت‌سازی بدون اتصال به Firebase ساخته نمی‌شود.\n\n"
+                        + "خطا: " + message + "\n\n"
+                        + "۱) اینترنت یا VPN را بررسی کنید.\n"
+                        + "۲) در Firebase Console → Authentication روش Anonymous را فعال نگه دارید.\n"
+                        + "۳) قوانین Realtime Database را Publish کنید.\n\n"
+                        + "SHA-1 این نصب: " + appSha1())
+                .setPositiveButton("تلاش دوباره", (dialog, which) -> {
+                    authErrorShown = false;
+                    startFirebase();
+                })
+                .setNegativeButton("بستن", null)
+                .show();
     }
 
     private void onAuthenticated() {
@@ -278,10 +349,8 @@ public class MainActivity extends Activity {
                 }
             }
         } else {
-            if (statusLabel != null) {
-                statusLabel.setText("وضعیت: متصل به سرویس والدین");
-                statusLabel.setTextColor(SUCCESS);
-            }
+            authErrorShown = false;
+            setStatus("وضعیت: متصل به سرویس والدین", SUCCESS);
             String saved = prefs.getString("childUid", null);
             if (saved != null) attachChild(saved);
             listenRequests();
@@ -296,23 +365,83 @@ public class MainActivity extends Activity {
     }
 
     private void publishNewCode() {
-        if (uid == null || db == null) return;
-        String code = newCode();
+        final String code = newCode();
+        if (codeLabel != null) {
+            codeLabel.setText(code);
+            codeLabel.setTextColor(PRIMARY);
+        }
+        setStatus("وضعیت: در حال ثبت کد در سرور…", WARN);
+        if (uid == null || db == null) {
+            startFirebase();
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (uid == null && !authErrorShown) {
+                    showCodePublishError(code,
+                            "ورود به Firebase کامل نشد. اینترنت/VPN را بررسی کنید و دوباره تلاش کنید.");
+                }
+            }, 12000);
+            return;
+        }
+        writePairCode(code);
+    }
+
+    private void writePairCode(final String code) {
+        if (uid == null || db == null) {
+            showCodePublishError(code, "اتصال به Firebase برقرار نیست");
+            return;
+        }
+        final int token = ++codePublishToken;
         long expiresAt = System.currentTimeMillis() + 10 * 60 * 1000L;
         Map<String, Object> value = new HashMap<>();
         value.put("parentUid", uid);
         value.put("expiresAt", expiresAt);
-        db.child("pairCodes").child(code).setValue(value).addOnCompleteListener(task -> {
-            if (task.isSuccessful()) {
-                if (codeLabel != null) codeLabel.setText(code);
-                if (statusLabel != null) {
-                    statusLabel.setText("وضعیت: کد فعال است؛ منتظر درخواست فرزند");
-                    statusLabel.setTextColor(WARN);
+        final com.google.android.gms.tasks.Task<Void> task =
+                db.child("pairCodes").child(code).setValue(value);
+        task.addOnCompleteListener(done -> {
+            if (token != codePublishToken) return;
+            if (done.isSuccessful()) {
+                if (codeLabel != null) {
+                    codeLabel.setText(code);
+                    codeLabel.setTextColor(PRIMARY);
                 }
+                setStatus("وضعیت: کد فعال است؛ منتظر درخواست فرزند", WARN);
+                hideDbBanner();
             } else {
-                handleDbError(task.getException(), "ثبت کد جفت‌سازی ناموفق بود");
+                Exception error = done.getException();
+                if (FirebaseDb.isPermissionError(error)) {
+                    showDbPermissionHelp();
+                    setStatus("وضعیت: ثبت کد رد شد (قوانین دیتابیس)", DANGER);
+                } else {
+                    showCodePublishError(code, friendlyDbError(error));
+                }
             }
         });
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (token == codePublishToken && !task.isComplete()) {
+                showCodePublishError(code,
+                        "پاسخی از Firebase دریافت نشد. اتصال اینترنت/VPN را بررسی کنید.");
+            }
+        }, 15000);
+    }
+
+    private void showCodePublishError(String code, String reason) {
+        if (codeLabel != null) {
+            codeLabel.setText(code);
+            codeLabel.setTextColor(DANGER);
+        }
+        setStatus("وضعیت: کد ساخته شد ولی در سرور ثبت نشد", DANGER);
+        toast("ثبت کد ناموفق بود: " + reason);
+        if (isChild || isFinishing()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("کد ساخته شد ولی ثبت نشد")
+                .setMessage("کد «" + code + "» روی صفحه ساخته شد، اما ارسال آن به Firebase انجام نشد.\n\n"
+                        + "علت: " + reason + "\n\n"
+                        + "۱) اینترنت/VPN را بررسی کنید.\n"
+                        + "۲) قوانین Realtime Database را Publish کنید.\n"
+                        + "۳) مطمئن شوید Authentication → Anonymous فعال است.\n\n"
+                        + "SHA-1 این نصب: " + appSha1())
+                .setPositiveButton("تلاش دوباره", (dialog, which) -> publishNewCode())
+                .setNegativeButton("بستن", null)
+                .show();
     }
 
     private void listenRequests() {
@@ -775,21 +904,23 @@ public class MainActivity extends Activity {
                 return;
             }
             if (auth == null) {
-                toast("Firebase آماده نیست");
+                showAuthError("Firebase آماده نیست");
                 if (onFailure != null) onFailure.run();
                 return;
             }
             auth.signInAnonymously().addOnCompleteListener(task -> {
                 if (task.isSuccessful() && auth.getCurrentUser() != null) {
                     uid = auth.getCurrentUser().getUid();
+                    authErrorShown = false;
                     if (action != null) action.run();
                 } else {
-                    toast("اتصال به Firebase ناموفق بود: " + (task.getException() == null ? "خطا" : task.getException().getMessage()));
+                    Exception error = task.getException();
+                    showAuthError(error == null ? "خطا" : FirebaseDb.friendly(error));
                     if (onFailure != null) onFailure.run();
                 }
             });
         } catch (Exception e) {
-            toast("Firebase خطا داد: " + (e.getMessage() == null ? "" : e.getMessage()));
+            showAuthError(e.getMessage() == null ? "خطا" : e.getMessage());
             if (onFailure != null) onFailure.run();
         }
     }
