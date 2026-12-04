@@ -371,13 +371,14 @@ public class MainActivity extends Activity {
             statusLabel.setTextColor(WARN);
         }
         renderChildPanel();
+        setupChildListeners(childUid);
 
         Map<String, Object> link = new HashMap<>();
         link.put("parentUid", uid);
         link.put("childUid", childUid);
         link.put("createdAt", System.currentTimeMillis());
         db.child("links").child(childUid).updateChildren(link)
-                .addOnCompleteListener(task -> setupChildListeners(childUid));
+                .addOnFailureListener(e -> toast("ثبت اتصال ناموفق بود: " + (e.getMessage() == null ? "خطا" : e.getMessage())));
     }
 
     private void setupChildListeners(String childUid) {
@@ -629,25 +630,59 @@ public class MainActivity extends Activity {
     }
 
     private void sendCommand(Map<String, Object> updates) {
-        if (db == null || uid == null) {
-            toast("هنوز به سرویس متصل نشده‌اید");
-            return;
+        ensureReady(() -> {
+            if (db == null || uid == null) {
+                toast("هنوز به سرویس متصل نشده‌اید");
+                return;
+            }
+            if (pairedChildUid == null) {
+                toast("ابتدا دستگاه فرزند را متصل کنید");
+                return;
+            }
+            String childUid = pairedChildUid;
+            Map<String, Object> link = new HashMap<>();
+            link.put("parentUid", uid);
+            link.put("childUid", childUid);
+            link.put("updatedAt", System.currentTimeMillis());
+            updates.put("updatedAt", System.currentTimeMillis());
+            db.child("links").child(childUid).updateChildren(link).addOnCompleteListener(linkTask -> {
+                if (!linkTask.isSuccessful()) {
+                    toast("ثبت اتصال ناموفق بود: " + (linkTask.getException() == null ? "خطا" : linkTask.getException().getMessage()));
+                    return;
+                }
+                db.child("devices").child(childUid).child("commands").updateChildren(updates)
+                        .addOnSuccessListener(unused -> toast("دستور ارسال شد"))
+                        .addOnFailureListener(e -> toast("ارسال دستور ناموفق بود: " + (e.getMessage() == null ? "خطا" : e.getMessage())));
+            });
+        }, null);
+    }
+
+    private void ensureReady(Runnable action, Runnable onFailure) {
+        try {
+            if (db == null || auth == null) startFirebase();
+            if (auth != null && auth.getCurrentUser() != null) {
+                if (uid == null) uid = auth.getCurrentUser().getUid();
+                if (action != null) action.run();
+                return;
+            }
+            if (auth == null) {
+                toast("Firebase آماده نیست");
+                if (onFailure != null) onFailure.run();
+                return;
+            }
+            auth.signInAnonymously().addOnCompleteListener(task -> {
+                if (task.isSuccessful() && auth.getCurrentUser() != null) {
+                    uid = auth.getCurrentUser().getUid();
+                    if (action != null) action.run();
+                } else {
+                    toast("اتصال به Firebase ناموفق بود: " + (task.getException() == null ? "خطا" : task.getException().getMessage()));
+                    if (onFailure != null) onFailure.run();
+                }
+            });
+        } catch (Exception e) {
+            toast("Firebase خطا داد: " + (e.getMessage() == null ? "" : e.getMessage()));
+            if (onFailure != null) onFailure.run();
         }
-        if (pairedChildUid == null) {
-            toast("ابتدا دستگاه فرزند را متصل کنید");
-            return;
-        }
-        String childUid = pairedChildUid;
-        Map<String, Object> link = new HashMap<>();
-        link.put("parentUid", uid);
-        link.put("childUid", childUid);
-        link.put("updatedAt", System.currentTimeMillis());
-        updates.put("updatedAt", System.currentTimeMillis());
-        db.child("links").child(childUid).updateChildren(link).addOnCompleteListener(linkTask -> {
-            db.child("devices").child(childUid).child("commands").updateChildren(updates)
-                    .addOnSuccessListener(unused -> toast("دستور ارسال شد"))
-                    .addOnFailureListener(e -> toast("ارسال دستور ناموفق بود: " + (e.getMessage() == null ? "خطا" : e.getMessage())));
-        });
     }
 
     private void showDailyLimitDialog() {
@@ -798,59 +833,57 @@ public class MainActivity extends Activity {
     }
 
     private void sendPairRequest(String code) {
-        if (uid == null || db == null) {
-            toast("هنوز به سرویس متصل نشده‌اید");
-            return;
-        }
-        if (childStatus != null) {
-            childStatus.setTextColor(WARN);
-            childStatus.setText("در حال بررسی کد…");
-        }
-        db.child("pairCodes").child(code).get().addOnCompleteListener(task -> {
-            if (!task.isSuccessful()) {
-                if (childStatus != null) childStatus.setText("بررسی کد ناموفق بود");
-                return;
+        ensureReady(() -> {
+            if (childStatus != null) {
+                childStatus.setTextColor(WARN);
+                childStatus.setText("در حال بررسی کد…");
             }
-            DataSnapshot snapshot = task.getResult();
-            if (snapshot == null || !snapshot.exists()) {
-                if (childStatus != null) childStatus.setText("کد یافت نشد یا منقضی شده است");
-                return;
-            }
-            String foundParent = stringValue(snapshot, "parentUid", null);
-            long expires = longValue(snapshot, "expiresAt", 0);
-            if (foundParent == null || foundParent.equals(uid)) {
-                if (childStatus != null) childStatus.setText("این کد معتبر نیست");
-                return;
-            }
-            if (expires < System.currentTimeMillis()) {
-                if (childStatus != null) childStatus.setText("اعتبار کد تمام شده است؛ کد جدید بگیرید");
-                return;
-            }
+            db.child("pairCodes").child(code).get().addOnCompleteListener(task -> {
+                if (!task.isSuccessful()) {
+                    if (childStatus != null) childStatus.setText("بررسی کد ناموفق بود: " + (task.getException() == null ? "خطا" : task.getException().getMessage()));
+                    return;
+                }
+                DataSnapshot snapshot = task.getResult();
+                if (snapshot == null || !snapshot.exists()) {
+                    if (childStatus != null) childStatus.setText("کد یافت نشد یا منقضی شده است");
+                    return;
+                }
+                String foundParent = stringValue(snapshot, "parentUid", null);
+                long expires = longValue(snapshot, "expiresAt", 0);
+                if (foundParent == null || foundParent.equals(uid)) {
+                    if (childStatus != null) childStatus.setText("این کد معتبر نیست");
+                    return;
+                }
+                if (expires < System.currentTimeMillis()) {
+                    if (childStatus != null) childStatus.setText("اعتبار کد تمام شده است؛ کد جدید بگیرید");
+                    return;
+                }
 
-            parentUid = foundParent;
-            prefs.edit().putString("parentUid", foundParent).putBoolean("paired", false).apply();
+                parentUid = foundParent;
+                prefs.edit().putString("parentUid", foundParent).putBoolean("paired", false).apply();
 
-            Map<String, Object> request = new HashMap<>();
-            request.put("childUid", uid);
-            request.put("parentUid", foundParent);
-            request.put("code", code);
-            request.put("status", "pending");
-            request.put("createdAt", System.currentTimeMillis());
-            request.put("device", DeviceReport.model());
+                Map<String, Object> request = new HashMap<>();
+                request.put("childUid", uid);
+                request.put("parentUid", foundParent);
+                request.put("code", code);
+                request.put("status", "pending");
+                request.put("createdAt", System.currentTimeMillis());
+                request.put("device", DeviceReport.model());
 
-            db.child("pairRequests").child(foundParent).child(uid).setValue(request)
-                    .addOnCompleteListener(write -> {
-                        if (write.isSuccessful()) {
-                            if (childStatus != null) {
-                                childStatus.setTextColor(WARN);
-                                childStatus.setText("در انتظار تأیید والد…");
+                db.child("pairRequests").child(foundParent).child(uid).setValue(request)
+                        .addOnCompleteListener(write -> {
+                            if (write.isSuccessful()) {
+                                if (childStatus != null) {
+                                    childStatus.setTextColor(WARN);
+                                    childStatus.setText("در انتظار تأیید والد…");
+                                }
+                                listenChildRequest();
+                            } else if (childStatus != null) {
+                                childStatus.setText("ارسال درخواست ناموفق بود: " + (write.getException() == null ? "خطا" : write.getException().getMessage()));
                             }
-                            listenChildRequest();
-                        } else if (childStatus != null) {
-                            childStatus.setText("ارسال درخواست ناموفق بود");
-                        }
-                    });
-        });
+                        });
+            });
+        }, () -> { if (childStatus != null) childStatus.setText("اتصال به Firebase برقرار نشد"); });
     }
 
     private void listenChildRequest() {
@@ -1048,26 +1081,32 @@ public class MainActivity extends Activity {
     }
 
     private void writeChildEvent(String type, String text, Runnable onSuccess, Runnable onFailure) {
-        if (uid == null || db == null) {
-            if (onFailure != null) onFailure.run();
-            return;
-        }
-        String childId = uid;
-        String parentId = prefs.getString("parentUid", null);
-        if (parentId != null) {
-            Map<String, Object> link = new HashMap<>();
-            link.put("parentUid", parentId);
-            link.put("childUid", childId);
-            link.put("updatedAt", System.currentTimeMillis());
-            db.child("links").child(childId).updateChildren(link);
-        }
-        Map<String, Object> event = new HashMap<>();
-        event.put("type", type);
-        event.put("text", text);
-        event.put("time", System.currentTimeMillis());
-        db.child("devices").child(childId).child("events").push().setValue(event)
-                .addOnSuccessListener(unused -> { if (onSuccess != null) onSuccess.run(); })
-                .addOnFailureListener(e -> { if (onFailure != null) onFailure.run(); });
+        ensureReady(() -> {
+            if (uid == null || db == null) {
+                toast("اتصال به Firebase برقرار نیست");
+                if (onFailure != null) onFailure.run();
+                return;
+            }
+            String childId = uid;
+            String parentId = prefs.getString("parentUid", null);
+            if (parentId != null) {
+                Map<String, Object> link = new HashMap<>();
+                link.put("parentUid", parentId);
+                link.put("childUid", childId);
+                link.put("updatedAt", System.currentTimeMillis());
+                db.child("links").child(childId).updateChildren(link);
+            }
+            Map<String, Object> event = new HashMap<>();
+            event.put("type", type);
+            event.put("text", text);
+            event.put("time", System.currentTimeMillis());
+            db.child("devices").child(childId).child("events").push().setValue(event)
+                    .addOnSuccessListener(unused -> { if (onSuccess != null) onSuccess.run(); })
+                    .addOnFailureListener(e -> {
+                        toast("خطا: " + (e.getMessage() == null ? "ارسال ناموفق" : e.getMessage()));
+                        if (onFailure != null) onFailure.run();
+                    });
+        }, onFailure);
     }
 
     private void showChildMessageDialog() {
