@@ -1,0 +1,49 @@
+{
+  "project_info": {
+    "project_number": "914139665405",
+    "firebase_url": "https://valedyar-dda50-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "valedyar-dda50",
+    "storage_bucket": "valedyar-dda50.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:914139665405:android:10e46053cc14e8580a3f94",
+        "android_client_info": {
+          "package_name": "com.valedyar_1.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAVFOcGuqHAcpqk_l8fVxgF8ESRrl4Qbq4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:914139665405:android:14e2a806f58639f30a3f94",
+        "android_client_info": {
+          "package_name": "com.valedyar_2.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAVFOcGuqHAcpqk_l8fVxgF8ESRrl4Qbq4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

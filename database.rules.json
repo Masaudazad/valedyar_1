@@ -1,0 +1,45 @@
+{
+  "rules": {
+    "pairCodes": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && (newData.child('parentUid').val() == auth.uid || data.child('parentUid').val() == auth.uid)",
+        ".validate": "newData.hasChildren(['parentUid', 'expiresAt']) && newData.child('expiresAt').isNumber() && newData.child('expiresAt').val() > now"
+      }
+    },
+    "pairRequests": {
+      "$parentUid": {
+        ".read": "auth != null && auth.uid == $parentUid",
+        ".write": "auth != null && auth.uid == $parentUid",
+        "$childUid": {
+          ".read": "auth != null && (auth.uid == $parentUid || auth.uid == $childUid)",
+          ".write": "auth != null && auth.uid == $childUid && newData.child('parentUid').val() == $parentUid && root.child('pairCodes').child(newData.child('code').val()).child('parentUid').val() == $parentUid && root.child('pairCodes').child(newData.child('code').val()).child('expiresAt').val() > now",
+          ".validate": "newData.hasChildren(['childUid', 'parentUid', 'code', 'status', 'createdAt']) && newData.child('childUid').val() == $childUid && newData.child('parentUid').val() == $parentUid && (newData.child('status').val() == 'pending' || newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected')"
+        }
+      }
+    },
+    "links": {
+      "$childUid": {
+        ".read": "auth != null && (auth.uid == $childUid || auth.uid == data.child('parentUid').val())",
+        ".write": "auth != null && (auth.uid == newData.child('parentUid').val() || auth.uid == data.child('parentUid').val())",
+        ".validate": "newData.hasChildren(['parentUid', 'childUid']) && newData.child('childUid').val() == $childUid"
+      }
+    },
+    "devices": {
+      "$childUid": {
+        ".read": "auth != null && (auth.uid == $childUid || auth.uid == root.child('links').child($childUid).child('parentUid').val())",
+        "status": {
+          ".write": "auth != null && auth.uid == $childUid"
+        },
+        "events": {
+          "$eventId": {
+            ".write": "auth != null && auth.uid == $childUid"
+          }
+        },
+        "commands": {
+          ".write": "auth != null && auth.uid == root.child('links').child($childUid).child('parentUid').val()"
+        }
+      }
+    }
+  }
+}
