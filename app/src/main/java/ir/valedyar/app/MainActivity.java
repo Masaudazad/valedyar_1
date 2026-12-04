@@ -251,7 +251,7 @@ public class MainActivity extends Activity {
         try {
             FirebaseApp.initializeApp(this);
             auth = FirebaseAuth.getInstance();
-            db = FirebaseDatabase.getInstance().getReference();
+            db = FirebaseDatabase.getInstance("https://valedyar-dda50-default-rtdb.europe-west1.firebasedatabase.app").getReference();
             if (auth.getCurrentUser() != null) onAuthenticated();
             else auth.signInAnonymously().addOnCompleteListener(task -> {
                 if (task.isSuccessful()) onAuthenticated();
@@ -1103,7 +1103,11 @@ public class MainActivity extends Activity {
             db.child("devices").child(childId).child("events").push().setValue(event)
                     .addOnSuccessListener(unused -> { if (onSuccess != null) onSuccess.run(); })
                     .addOnFailureListener(e -> {
-                        toast("خطا: " + (e.getMessage() == null ? "ارسال ناموفق" : e.getMessage()));
+                        String msg = e.getMessage() == null ? "ارسال ناموفق" : e.getMessage();
+                        if (msg.toLowerCase().contains("permission")) {
+                            msg = "عدم دسترسی Firebase (Rules/Anonymous را بررسی کنید)";
+                        }
+                        toast("خطا: " + msg);
                         if (onFailure != null) onFailure.run();
                     });
         }, onFailure);

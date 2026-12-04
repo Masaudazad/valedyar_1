@@ -153,7 +153,7 @@ public class LockActivity extends Activity {
                 event.put("type", "unlock");
                 event.put("text", "فرزند درخواست رفع قفل دارد");
                 event.put("time", System.currentTimeMillis());
-                FirebaseDatabase.getInstance().getReference()
+                FirebaseDatabase.getInstance("https://valedyar-dda50-default-rtdb.europe-west1.firebasedatabase.app").getReference()
                         .child("devices").child(uid).child("events").push().setValue(event);
             }
         } catch (Exception ignored) {

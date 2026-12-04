@@ -89,7 +89,7 @@ public class ChildService extends Service {
 
     private void attach(String userUid) {
         uid = userUid;
-        if (db == null) db = FirebaseDatabase.getInstance().getReference();
+        if (db == null) db = FirebaseDatabase.getInstance("https://valedyar-dda50-default-rtdb.europe-west1.firebasedatabase.app").getReference();
         listenCommands();
         sendStatus();
     }
