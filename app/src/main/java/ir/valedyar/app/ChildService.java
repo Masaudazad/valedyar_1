@@ -127,9 +127,12 @@ public class ChildService extends Service {
 
                 if (lockAt > prefs.getLong("lockPromptSeen", 0)) {
                     prefs.edit().putLong("lockPromptSeen", lockAt).apply();
+                    String reason = stringValue(snapshot, "lockReason", "قفل از طرف والد");
                     if (locked) {
-                        LockActivity.show(ChildService.this,
-                                stringValue(snapshot, "lockReason", "قفل از طرف والد"));
+                        LockActivity.show(ChildService.this, reason);
+                        Notifications.showLock(ChildService.this, reason);
+                    } else {
+                        Notifications.clearLock(ChildService.this);
                     }
                 }
 
@@ -235,6 +238,7 @@ public class ChildService extends Service {
         if (now - prefs.getLong("lastLockPrompt", 0) < LOCK_PROMPT_GAP_MS) return;
         prefs.edit().putLong("lastLockPrompt", now).apply();
         LockActivity.show(this, reason);
+        Notifications.showLock(this, reason);
     }
 
     @Override

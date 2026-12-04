@@ -28,17 +28,29 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build debug APKs
-        run: gradle assembleParentDebug assembleChildDebug
+      - name: Build debug and release APKs
+        run: gradle assembleParentDebug assembleChildDebug assembleParentRelease assembleChildRelease
 
-      - name: Upload parent APK
+      - name: Upload parent debug APK
         uses: actions/upload-artifact@v4
         with:
           name: valedyar-parent-debug
           path: app/build/outputs/apk/parent/debug/*.apk
 
-      - name: Upload child APK
+      - name: Upload child debug APK
         uses: actions/upload-artifact@v4
         with:
           name: valedyar-child-debug
           path: app/build/outputs/apk/child/debug/*.apk
+
+      - name: Upload parent release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: valedyar-parent-release
+          path: app/build/outputs/apk/parent/release/*.apk
+
+      - name: Upload child release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: valedyar-child-release
+          path: app/build/outputs/apk/child/release/*.apk

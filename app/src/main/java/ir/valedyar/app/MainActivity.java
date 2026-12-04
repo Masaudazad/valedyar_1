@@ -637,10 +637,17 @@ public class MainActivity extends Activity {
             toast("ابتدا دستگاه فرزند را متصل کنید");
             return;
         }
+        String childUid = pairedChildUid;
+        Map<String, Object> link = new HashMap<>();
+        link.put("parentUid", uid);
+        link.put("childUid", childUid);
+        link.put("updatedAt", System.currentTimeMillis());
         updates.put("updatedAt", System.currentTimeMillis());
-        db.child("devices").child(pairedChildUid).child("commands").updateChildren(updates)
-                .addOnSuccessListener(unused -> toast("دستور ارسال شد"))
-                .addOnFailureListener(e -> toast("ارسال دستور ناموفق بود"));
+        db.child("links").child(childUid).updateChildren(link).addOnCompleteListener(linkTask -> {
+            db.child("devices").child(childUid).child("commands").updateChildren(updates)
+                    .addOnSuccessListener(unused -> toast("دستور ارسال شد"))
+                    .addOnFailureListener(e -> toast("ارسال دستور ناموفق بود: " + (e.getMessage() == null ? "خطا" : e.getMessage())));
+        });
     }
 
     private void showDailyLimitDialog() {
@@ -1005,9 +1012,12 @@ public class MainActivity extends Activity {
 
                 if (lockAt > prefs.getLong("lockPromptSeen", 0)) {
                     prefs.edit().putLong("lockPromptSeen", lockAt).apply();
+                    String reason = stringValue(snapshot, "lockReason", "قفل از طرف والد");
                     if (locked) {
-                        LockActivity.show(MainActivity.this,
-                                stringValue(snapshot, "lockReason", "قفل از طرف والد"));
+                        LockActivity.show(MainActivity.this, reason);
+                        Notifications.showLock(MainActivity.this, reason);
+                    } else {
+                        Notifications.clearLock(MainActivity.this);
                     }
                 }
 
@@ -1034,12 +1044,30 @@ public class MainActivity extends Activity {
     }
 
     private void writeChildEvent(String type, String text) {
-        if (uid == null || db == null) return;
+        writeChildEvent(type, text, null, null);
+    }
+
+    private void writeChildEvent(String type, String text, Runnable onSuccess, Runnable onFailure) {
+        if (uid == null || db == null) {
+            if (onFailure != null) onFailure.run();
+            return;
+        }
+        String childId = uid;
+        String parentId = prefs.getString("parentUid", null);
+        if (parentId != null) {
+            Map<String, Object> link = new HashMap<>();
+            link.put("parentUid", parentId);
+            link.put("childUid", childId);
+            link.put("updatedAt", System.currentTimeMillis());
+            db.child("links").child(childId).updateChildren(link);
+        }
         Map<String, Object> event = new HashMap<>();
         event.put("type", type);
         event.put("text", text);
         event.put("time", System.currentTimeMillis());
-        db.child("devices").child(uid).child("events").push().setValue(event);
+        db.child("devices").child(childId).child("events").push().setValue(event)
+                .addOnSuccessListener(unused -> { if (onSuccess != null) onSuccess.run(); })
+                .addOnFailureListener(e -> { if (onFailure != null) onFailure.run(); });
     }
 
     private void showChildMessageDialog() {
@@ -1055,8 +1083,10 @@ public class MainActivity extends Activity {
                         toast("متن پیام خالی است");
                         return;
                     }
-                    writeChildEvent("message", message);
-                    toast("پیام ارسال شد");
+                    toast("در حال ارسال…");
+                    writeChildEvent("message", message,
+                            () -> toast("پیام ارسال شد"),
+                            () -> toast("ارسال پیام ناموفق بود؛ اتصال یا Firebase را بررسی کنید"));
                 })
                 .setNegativeButton("انصراف", null)
                 .show();
@@ -1067,9 +1097,10 @@ public class MainActivity extends Activity {
                 .setTitle("درخواست کمک")
                 .setMessage("یک هشدار فوری برای والد ارسال شود؟")
                 .setPositiveButton("ارسال هشدار", (dialog, which) -> {
-                    writeChildEvent("sos", "فرزند درخواست کمک فوری دارد");
-                    sendChildStatus(true);
-                    toast("هشدار برای والد ارسال شد");
+                    toast("در حال ارسال…");
+                    writeChildEvent("sos", "فرزند درخواست کمک فوری دارد",
+                            () -> { sendChildStatus(true); toast("هشدار برای والد ارسال شد"); },
+                            () -> toast("ارسال هشدار ناموفق بود"));
                 })
                 .setNegativeButton("انصراف", null)
                 .show();

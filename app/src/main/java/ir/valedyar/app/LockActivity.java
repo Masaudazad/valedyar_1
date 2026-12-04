@@ -33,11 +33,15 @@ public class LockActivity extends Activity {
 
     public static void show(Context context, String reason) {
         Intent intent = new Intent(context, LockActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         intent.putExtra("reason", reason);
         try {
             context.startActivity(intent);
         } catch (Exception ignored) {
+            try {
+                Notifications.showLock(context, reason);
+            } catch (Exception ignored2) {
+            }
         }
     }
 
