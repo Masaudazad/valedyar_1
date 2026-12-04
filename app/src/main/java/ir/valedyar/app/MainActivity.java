@@ -309,7 +309,7 @@ public class MainActivity extends Activity {
                     statusLabel.setTextColor(WARN);
                 }
             } else {
-                toast("ثبت کد جفت‌سازی ناموفق بود");
+                toast("ثبت کد جفت‌سازی ناموفق بود: " + friendlyDbError(task.getException()));
             }
         });
     }
@@ -660,13 +660,12 @@ public class MainActivity extends Activity {
             link.put("updatedAt", System.currentTimeMillis());
             updates.put("updatedAt", System.currentTimeMillis());
             db.child("links").child(childUid).updateChildren(link).addOnCompleteListener(linkTask -> {
-                if (!linkTask.isSuccessful()) {
-                    toast("ثبت اتصال ناموفق بود: " + friendlyDbError(linkTask.getException()));
-                    return;
-                }
                 db.child("devices").child(childUid).child("commands").updateChildren(updates)
                         .addOnSuccessListener(unused -> toast("دستور ارسال شد"))
-                        .addOnFailureListener(e -> toast("ارسال دستور ناموفق بود: " + friendlyDbError(e)));
+                        .addOnFailureListener(e -> {
+                            String linkErr = (!linkTask.isSuccessful()) ? (" | link: " + friendlyDbError(linkTask.getException())) : "";
+                            toast("ارسال دستور ناموفق بود: " + friendlyDbError(e) + linkErr);
+                        });
             });
         }, null);
     }

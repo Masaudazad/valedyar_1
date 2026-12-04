@@ -19,14 +19,14 @@
     },
     "links": {
       "$childUid": {
-        ".read": "auth != null && (auth.uid == $childUid || auth.uid == data.child('parentUid').val())",
-        ".write": "auth != null && (auth.uid == newData.child('parentUid').val() || auth.uid == data.child('parentUid').val())",
+        ".read": "auth != null && (auth.uid == $childUid || auth.uid == data.child('parentUid').val() || root.child('pairRequests').child(auth.uid).child($childUid).child('status').val() == 'approved')",
+        ".write": "auth != null && (auth.uid == $childUid || auth.uid == newData.child('parentUid').val() || auth.uid == data.child('parentUid').val() || root.child('pairRequests').child(auth.uid).child($childUid).child('status').val() == 'approved')",
         ".validate": "newData.hasChildren(['parentUid', 'childUid']) && newData.child('childUid').val() == $childUid"
       }
     },
     "devices": {
       "$childUid": {
-        ".read": "auth != null && (auth.uid == $childUid || auth.uid == root.child('links').child($childUid).child('parentUid').val())",
+        ".read": "auth != null && (auth.uid == $childUid || auth.uid == root.child('links').child($childUid).child('parentUid').val() || root.child('pairRequests').child(auth.uid).child($childUid).child('status').val() == 'approved')",
         "status": {
           ".write": "auth != null && auth.uid == $childUid"
         },
@@ -36,7 +36,7 @@
           }
         },
         "commands": {
-          ".write": "auth != null && auth.uid == root.child('links').child($childUid).child('parentUid').val()"
+          ".write": "auth != null && (auth.uid == root.child('links').child($childUid).child('parentUid').val() || root.child('pairRequests').child(auth.uid).child($childUid).child('status').val() == 'approved')"
         }
       }
     }
