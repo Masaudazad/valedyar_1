@@ -10,12 +10,10 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 
-import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
-import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 
 import java.util.Calendar;
@@ -76,8 +74,8 @@ public class ChildService extends Service {
 
     private void ensureAuth() {
         try {
-            FirebaseApp.initializeApp(this);
-            FirebaseAuth auth = FirebaseAuth.getInstance();
+            FirebaseDb.init(this);
+            FirebaseAuth auth = FirebaseDb.auth();
             if (auth.getCurrentUser() != null) attach(auth.getCurrentUser().getUid());
             else auth.signInAnonymously().addOnCompleteListener(task -> {
                 if (task.isSuccessful() && auth.getCurrentUser() != null)
@@ -89,7 +87,7 @@ public class ChildService extends Service {
 
     private void attach(String userUid) {
         uid = userUid;
-        if (db == null) db = FirebaseDatabase.getInstance("https://valedyar-dda50-default-rtdb.europe-west1.firebasedatabase.app").getReference();
+        if (db == null) db = FirebaseDb.root();
         listenCommands();
         sendStatus();
     }
@@ -145,10 +143,20 @@ public class ChildService extends Service {
 
             @Override
             public void onCancelled(DatabaseError error) {
-                Notifications.showAlert(ChildService.this, "خطای دیتابیس", error == null ? "عدم دسترسی" : error.getMessage());
+                notifyDbProblem(error == null ? null : error.toException());
             }
         };
         db.child("devices").child(uid).child("commands").addValueEventListener(commandsListener);
+    }
+
+    private void notifyDbProblem(Exception error) {
+        long now = System.currentTimeMillis();
+        if (now - prefs.getLong("lastDbAlertAt", 0) < 10 * 60_000L) return;
+        prefs.edit().putLong("lastDbAlertAt", now).apply();
+        String text = FirebaseDb.isPermissionError(error)
+                ? "قوانین Realtime Database منتشر نشده است. از والد بخواهید database.rules.json را Publish کند."
+                : FirebaseDb.friendly(error);
+        Notifications.showAlert(ChildService.this, "خطای دیتابیس", text);
     }
 
     private long longValue(DataSnapshot snapshot, String key, long fallback) {
@@ -187,7 +195,8 @@ public class ChildService extends Service {
         if (uid == null || db == null) return;
         Map<String, Object> status = DeviceReport.status(this,
                 prefs.getBoolean("lock", false), true);
-        db.child("devices").child(uid).child("status").updateChildren(status);
+        db.child("devices").child(uid).child("status").updateChildren(status)
+                .addOnFailureListener(this::notifyDbProblem);
     }
 
     private void scheduleTicker() {

@@ -17,9 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.database.FirebaseDatabase;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -146,19 +144,26 @@ public class LockActivity extends Activity {
 
     private void requestUnlock() {
         try {
-            FirebaseApp.initializeApp(this);
-            if (FirebaseAuth.getInstance().getCurrentUser() != null) {
-                String uid = FirebaseAuth.getInstance().getCurrentUser().getUid();
+            FirebaseDb.init(this);
+            FirebaseAuth auth = FirebaseDb.auth();
+            if (auth.getCurrentUser() != null) {
+                String uid = auth.getCurrentUser().getUid();
                 Map<String, Object> event = new HashMap<>();
                 event.put("type", "unlock");
                 event.put("text", "فرزند درخواست رفع قفل دارد");
                 event.put("time", System.currentTimeMillis());
-                FirebaseDatabase.getInstance("https://valedyar-dda50-default-rtdb.europe-west1.firebasedatabase.app").getReference()
-                        .child("devices").child(uid).child("events").push().setValue(event);
+                FirebaseDb.root()
+                        .child("devices").child(uid).child("events").push().setValue(event)
+                        .addOnSuccessListener(unused ->
+                                Toast.makeText(this, "درخواست برای والد ارسال شد", Toast.LENGTH_SHORT).show())
+                        .addOnFailureListener(e ->
+                                Toast.makeText(this, "ارسال درخواست ناموفق بود: " + FirebaseDb.friendly(e), Toast.LENGTH_LONG).show());
+            } else {
+                Toast.makeText(this, "هنوز به سرویس متصل نشده‌اید", Toast.LENGTH_SHORT).show();
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Toast.makeText(this, "خطا: " + e.getLocalizedMessage(), Toast.LENGTH_SHORT).show();
         }
-        Toast.makeText(this, "درخواست برای والد ارسال شد", Toast.LENGTH_SHORT).show();
         finish();
     }
 

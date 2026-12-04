@@ -23,12 +23,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
-import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 
 import java.security.SecureRandom;
@@ -75,6 +73,9 @@ public class MainActivity extends Activity {
     private ValueEventListener commandsListener;
     private ValueEventListener eventsListener;
     private boolean approvalShowing;
+    private LinearLayout dbBanner;
+    private boolean dbHelpShown;
+    private boolean dbFixPending;
 
     private EditText codeInput;
     private TextView childStatus;
@@ -170,7 +171,7 @@ public class MainActivity extends Activity {
     }
 
     private void footer() {
-        TextView footer = text("والدیار • کنترل والدین هوشمند • نسخه ۲.۰", 11, false, MUTED);
+        TextView footer = text("والدیار • کنترل والدین هوشمند • نسخه ۲.۶", 11, false, MUTED);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(22), 0, dp(30));
         root.addView(footer);
@@ -249,9 +250,9 @@ public class MainActivity extends Activity {
 
     private void startFirebase() {
         try {
-            FirebaseApp.initializeApp(this);
-            auth = FirebaseAuth.getInstance();
-            db = FirebaseDatabase.getInstance("https://valedyar-dda50-default-rtdb.europe-west1.firebasedatabase.app").getReference();
+            FirebaseDb.init(this);
+            auth = FirebaseDb.auth();
+            db = FirebaseDb.root();
             if (auth.getCurrentUser() != null) onAuthenticated();
             else auth.signInAnonymously().addOnCompleteListener(task -> {
                 if (task.isSuccessful()) onAuthenticated();
@@ -309,7 +310,7 @@ public class MainActivity extends Activity {
                     statusLabel.setTextColor(WARN);
                 }
             } else {
-                toast("ثبت کد جفت‌سازی ناموفق بود: " + friendlyDbError(task.getException()));
+                handleDbError(task.getException(), "ثبت کد جفت‌سازی ناموفق بود");
             }
         });
     }
@@ -333,7 +334,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancelled(DatabaseError error) {
-                toast("دریافت درخواست‌ها ناموفق بود: " + (error == null ? "" : friendlyDbError(error.toException())));
+                handleDbError(error == null ? null : error.toException(), "دریافت درخواست‌ها ناموفق بود");
             }
         };
         db.child("pairRequests").child(uid).addValueEventListener(requestsListener);
@@ -358,7 +359,8 @@ public class MainActivity extends Activity {
         Map<String, Object> update = new HashMap<>();
         update.put("status", "approved");
         update.put("approvedAt", System.currentTimeMillis());
-        db.child("pairRequests").child(uid).child(childUid).updateChildren(update);
+        db.child("pairRequests").child(uid).child(childUid).updateChildren(update)
+                .addOnFailureListener(e -> handleDbError(e, "تأیید درخواست ناموفق بود"));
         attachChild(childUid);
     }
 
@@ -377,19 +379,93 @@ public class MainActivity extends Activity {
         link.put("childUid", childUid);
         link.put("createdAt", System.currentTimeMillis());
         db.child("links").child(childUid).updateChildren(link)
-                .addOnSuccessListener(unused -> setupChildListeners(childUid))
+                .addOnSuccessListener(unused -> {
+                    dbFixPending = false;
+                    hideDbBanner();
+                    setupChildListeners(childUid);
+                })
                 .addOnFailureListener(e -> {
-                    toast("ثبت اتصال ناموفق بود: " + friendlyDbError(e));
+                    if (FirebaseDb.isPermissionError(e)) {
+                        dbFixPending = true;
+                        if (statusLabel != null) {
+                            statusLabel.setText("وضعیت: عدم دسترسی به دیتابیس؛ قوانین را Publish کنید");
+                            statusLabel.setTextColor(DANGER);
+                        }
+                        showDbPermissionHelp();
+                    } else {
+                        toast("ثبت اتصال ناموفق بود: " + friendlyDbError(e));
+                    }
                     setupChildListeners(childUid);
                 });
     }
 
     private String friendlyDbError(Exception e) {
-        String msg = e == null || e.getMessage() == null ? "خطا" : e.getMessage();
-        String lower = msg.toLowerCase();
-        if (lower.contains("permission")) return "عدم دسترسی دیتابیس (Rules را Publish کنید و Anonymous فعال باشد)";
-        if (lower.contains("network") || lower.contains("disconnected") || lower.contains("unreachable")) return "اتصال اینترنت/شبکه برقرار نیست";
-        return msg;
+        return FirebaseDb.friendly(e);
+    }
+
+    private void handleDbError(Exception error, String label) {
+        if (FirebaseDb.isPermissionError(error)) {
+            showDbPermissionHelp();
+        } else {
+            toast(label + ": " + friendlyDbError(error));
+        }
+    }
+
+    private void showDbPermissionHelp() {
+        dbFixPending = true;
+        if (isChild) {
+            if (!dbHelpShown) {
+                dbHelpShown = true;
+                toast("قوانین دیتابیس منتشر نشده؛ از والد بخواهید Rules را Publish کند");
+            }
+            return;
+        }
+        if (dbBanner != null) {
+            dbBanner.setVisibility(View.VISIBLE);
+            LinearLayout box = (LinearLayout) dbBanner.getChildAt(0);
+            TextView title = box == null ? null : (TextView) box.getChildAt(0);
+            if (title != null) {
+                title.setText("اتصال دیتابیس برقرار نشد");
+            }
+        }
+        if (dbHelpShown || isFinishing()) return;
+        dbHelpShown = true;
+        new AlertDialog.Builder(this)
+                .setTitle("قوانین دیتابیس منتشر نشده است")
+                .setMessage("اتصال به کد جفت‌سازی و درخواست‌ها برقرار است، اما دسترسی به مسیرهای "
+                        + "links و devices رد می‌شود. این یعنی نسخهٔ منتشرشدهٔ Rules قدیمی است.\n\n"
+                        + FirebaseDb.rulesHint())
+                .setPositiveButton("باز کردن Firebase Console",
+                        (dialog, which) -> FirebaseDb.openConsoleRules(this))
+                .setNegativeButton("بستن", null)
+                .show();
+    }
+
+    private void hideDbBanner() {
+        dbFixPending = false;
+        if (dbBanner != null) dbBanner.setVisibility(View.GONE);
+    }
+
+    private void retryDbSetup() {
+        if (isChild) {
+            hideDbBanner();
+            if (uid != null && db != null) {
+                sendChildStatus(true);
+                if (parentUid != null) listenChildRequest();
+            }
+            return;
+        }
+        dbHelpShown = false;
+        hideDbBanner();
+        if (auth == null || db == null) {
+            startFirebase();
+            return;
+        }
+        if (pairedChildUid != null) {
+            attachChild(pairedChildUid);
+        } else {
+            publishNewCode();
+        }
     }
 
     private void setupChildListeners(String childUid) {
@@ -405,12 +481,20 @@ public class MainActivity extends Activity {
             @Override
             public void onDataChange(DataSnapshot snapshot) {
                 lastStatus = snapshot;
+                if (snapshot != null && snapshot.exists()) {
+                    if (statusLabel != null) {
+                        statusLabel.setText("وضعیت: دستگاه فرزند متصل شد");
+                        statusLabel.setTextColor(SUCCESS);
+                    }
+                    dbFixPending = false;
+                    hideDbBanner();
+                }
                 renderChildPanel();
             }
 
             @Override
             public void onCancelled(DatabaseError error) {
-                toast("خطای خواندن وضعیت: " + friendlyDbError(error == null ? null : error.toException()));
+                handleDbError(error == null ? null : error.toException(), "خطای خواندن وضعیت");
             }
         };
         commandsListener = new ValueEventListener() {
@@ -422,7 +506,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancelled(DatabaseError error) {
-                toast("خطای خواندن دستورات: " + friendlyDbError(error == null ? null : error.toException()));
+                handleDbError(error == null ? null : error.toException(), "خطای خواندن دستورات");
             }
         };
         eventsListener = new ValueEventListener() {
@@ -433,7 +517,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancelled(DatabaseError error) {
-                toast("خطای خواندن هشدارها: " + friendlyDbError(error == null ? null : error.toException()));
+                handleDbError(error == null ? null : error.toException(), "خطای خواندن هشدارها");
             }
         };
 
@@ -442,10 +526,6 @@ public class MainActivity extends Activity {
         db.child("devices").child(childUid).child("events")
                 .orderByKey().limitToLast(8).addValueEventListener(eventsListener);
 
-        if (statusLabel != null) {
-            statusLabel.setText("وضعیت: دستگاه فرزند متصل شد");
-            statusLabel.setTextColor(SUCCESS);
-        }
         renderChildPanel();
     }
 
@@ -560,6 +640,22 @@ public class MainActivity extends Activity {
         statusLabel = text("وضعیت: در حال آماده‌سازی…", 14, true, WARN);
         statusLabel.setGravity(Gravity.CENTER);
         root.addView(statusLabel);
+
+        dbBanner = new LinearLayout(this);
+        dbBanner.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout bannerCard = newCard();
+        bannerCard.addView(text("اتصال دیتابیس برقرار نشد", 15, true, DANGER));
+        bannerCard.addView(text("نسخهٔ منتشرشدهٔ قوانین Realtime Database با این نسخه هم‌خوان نیست. "
+                + "فایل database.rules.json را در Firebase Console جایگزین و Publish کنید.", 12, false, MUTED));
+        Button openRules = button("باز کردن Firebase Console", PRIMARY);
+        openRules.setOnClickListener(view -> FirebaseDb.openConsoleRules(this));
+        bannerCard.addView(openRules);
+        Button retry = button("تلاش دوباره پس از Publish", ACCENT);
+        retry.setOnClickListener(view -> retryDbSetup());
+        bannerCard.addView(retry);
+        dbBanner.addView(bannerCard);
+        dbBanner.setVisibility(View.GONE);
+        root.addView(dbBanner);
 
         LinearLayout codeCard = newCard();
         codeCard.addView(text("کد جفت‌سازی", 17, true, INK));
@@ -853,7 +949,8 @@ public class MainActivity extends Activity {
             }
             db.child("pairCodes").child(code).get().addOnCompleteListener(task -> {
                 if (!task.isSuccessful()) {
-                    if (childStatus != null) childStatus.setText("بررسی کد ناموفق بود: " + (task.getException() == null ? "خطا" : task.getException().getMessage()));
+                    if (childStatus != null) childStatus.setText("بررسی کد ناموفق بود: " + friendlyDbError(task.getException()));
+                    handleDbError(task.getException(), "بررسی کد ناموفق بود");
                     return;
                 }
                 DataSnapshot snapshot = task.getResult();
@@ -891,8 +988,11 @@ public class MainActivity extends Activity {
                                     childStatus.setText("در انتظار تأیید والد…");
                                 }
                                 listenChildRequest();
-                            } else if (childStatus != null) {
-                                childStatus.setText("ارسال درخواست ناموفق بود: " + (write.getException() == null ? "خطا" : write.getException().getMessage()));
+                            } else {
+                                if (childStatus != null) {
+                                    childStatus.setText("ارسال درخواست ناموفق بود: " + friendlyDbError(write.getException()));
+                                }
+                                handleDbError(write.getException(), "ارسال درخواست ناموفق بود");
                             }
                         });
             });
@@ -923,6 +1023,7 @@ public class MainActivity extends Activity {
             @Override
             public void onCancelled(DatabaseError error) {
                 if (childStatus != null) childStatus.setText("خطای دیتابیس: " + friendlyDbError(error == null ? null : error.toException()));
+                handleDbError(error == null ? null : error.toException(), "خطای دیتابیس");
             }
         };
         db.child("pairRequests").child(parentUid).child(uid).addValueEventListener(childRequestListener);
@@ -1078,7 +1179,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancelled(DatabaseError error) {
-                toast("خطای دیتابیس: " + friendlyDbError(error == null ? null : error.toException()));
+                handleDbError(error == null ? null : error.toException(), "خطای دیتابیس");
             }
         };
         db.child("devices").child(uid).child("commands").addValueEventListener(childCommandsListener);
@@ -1088,7 +1189,20 @@ public class MainActivity extends Activity {
         if (uid == null || db == null) return;
         Map<String, Object> status = DeviceReport.status(this,
                 prefs.getBoolean("lock", false), includeLocation);
-        db.child("devices").child(uid).child("status").updateChildren(status);
+        db.child("devices").child(uid).child("status").updateChildren(status)
+                .addOnSuccessListener(unused -> {
+                    if (childStatus != null && prefs.getBoolean("paired", false)) {
+                        childStatus.setTextColor(SUCCESS);
+                        childStatus.setText("متصل به پنل والدین");
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    if (childStatus != null) {
+                        childStatus.setTextColor(DANGER);
+                        childStatus.setText("عدم دسترسی دیتابیس: " + friendlyDbError(e));
+                    }
+                    handleDbError(e, "ارسال وضعیت ناموفق بود");
+                });
     }
 
     private void writeChildEvent(String type, String text) {
