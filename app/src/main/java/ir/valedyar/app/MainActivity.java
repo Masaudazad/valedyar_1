@@ -1088,14 +1088,6 @@ public class MainActivity extends Activity {
                 return;
             }
             String childId = uid;
-            String parentId = prefs.getString("parentUid", null);
-            if (parentId != null) {
-                Map<String, Object> link = new HashMap<>();
-                link.put("parentUid", parentId);
-                link.put("childUid", childId);
-                link.put("updatedAt", System.currentTimeMillis());
-                db.child("links").child(childId).updateChildren(link);
-            }
             Map<String, Object> event = new HashMap<>();
             event.put("type", type);
             event.put("text", text);
@@ -1105,7 +1097,7 @@ public class MainActivity extends Activity {
                     .addOnFailureListener(e -> {
                         String msg = e.getMessage() == null ? "ارسال ناموفق" : e.getMessage();
                         if (msg.toLowerCase().contains("permission")) {
-                            msg = "عدم دسترسی Firebase (Rules/Anonymous را بررسی کنید)";
+                            msg = "عدم دسترسی Firebase: Rules منتشر نشده یا Anonymous فعال نیست";
                         }
                         toast("خطا: " + msg);
                         if (onFailure != null) onFailure.run();
