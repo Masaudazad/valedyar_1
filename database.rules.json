@@ -10,11 +10,10 @@
     "pairRequests": {
       "$parentUid": {
         ".read": "auth != null && auth.uid == $parentUid",
-        ".write": "auth != null && auth.uid == $parentUid",
         "$childUid": {
           ".read": "auth != null && (auth.uid == $parentUid || auth.uid == $childUid)",
-          ".write": "auth != null && auth.uid == $childUid && newData.child('parentUid').val() == $parentUid && root.child('pairCodes').child(newData.child('code').val()).child('parentUid').val() == $parentUid && root.child('pairCodes').child(newData.child('code').val()).child('expiresAt').val() > now",
-          ".validate": "newData.hasChildren(['childUid', 'parentUid', 'code', 'status', 'createdAt']) && newData.child('childUid').val() == $childUid && newData.child('parentUid').val() == $parentUid && (newData.child('status').val() == 'pending' || newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected')"
+          ".write": "auth != null && ((auth.uid == $childUid && newData.child('parentUid').val() == $parentUid && root.child('pairCodes').child(newData.child('code').val()).child('parentUid').val() == $parentUid && root.child('pairCodes').child(newData.child('code').val()).child('expiresAt').val() > now) || (auth.uid == $parentUid && data.exists()))",
+          ".validate": "newData.hasChildren(['childUid','parentUid','code','status','createdAt']) && newData.child('childUid').val() == $childUid && newData.child('parentUid').val() == $parentUid && (newData.child('status').val() == 'pending' || newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected')"
         }
       }
     },

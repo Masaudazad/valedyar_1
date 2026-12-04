@@ -145,6 +145,7 @@ public class ChildService extends Service {
 
             @Override
             public void onCancelled(DatabaseError error) {
+                Notifications.showAlert(ChildService.this, "خطای دیتابیس", error == null ? "عدم دسترسی" : error.getMessage());
             }
         };
         db.child("devices").child(uid).child("commands").addValueEventListener(commandsListener);

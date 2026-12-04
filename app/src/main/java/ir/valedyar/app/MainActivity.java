@@ -333,7 +333,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancelled(DatabaseError error) {
-                toast("دریافت درخواست‌ها ناموفق بود");
+                toast("دریافت درخواست‌ها ناموفق بود: " + (error == null ? "" : friendlyDbError(error.toException())));
             }
         };
         db.child("pairRequests").child(uid).addValueEventListener(requestsListener);
@@ -371,14 +371,25 @@ public class MainActivity extends Activity {
             statusLabel.setTextColor(WARN);
         }
         renderChildPanel();
-        setupChildListeners(childUid);
 
         Map<String, Object> link = new HashMap<>();
         link.put("parentUid", uid);
         link.put("childUid", childUid);
         link.put("createdAt", System.currentTimeMillis());
         db.child("links").child(childUid).updateChildren(link)
-                .addOnFailureListener(e -> toast("ثبت اتصال ناموفق بود: " + (e.getMessage() == null ? "خطا" : e.getMessage())));
+                .addOnSuccessListener(unused -> setupChildListeners(childUid))
+                .addOnFailureListener(e -> {
+                    toast("ثبت اتصال ناموفق بود: " + friendlyDbError(e));
+                    setupChildListeners(childUid);
+                });
+    }
+
+    private String friendlyDbError(Exception e) {
+        String msg = e == null || e.getMessage() == null ? "خطا" : e.getMessage();
+        String lower = msg.toLowerCase();
+        if (lower.contains("permission")) return "عدم دسترسی دیتابیس (Rules را Publish کنید و Anonymous فعال باشد)";
+        if (lower.contains("network") || lower.contains("disconnected") || lower.contains("unreachable")) return "اتصال اینترنت/شبکه برقرار نیست";
+        return msg;
     }
 
     private void setupChildListeners(String childUid) {
@@ -399,6 +410,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancelled(DatabaseError error) {
+                toast("خطای خواندن وضعیت: " + friendlyDbError(error == null ? null : error.toException()));
             }
         };
         commandsListener = new ValueEventListener() {
@@ -410,6 +422,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancelled(DatabaseError error) {
+                toast("خطای خواندن دستورات: " + friendlyDbError(error == null ? null : error.toException()));
             }
         };
         eventsListener = new ValueEventListener() {
@@ -420,6 +433,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancelled(DatabaseError error) {
+                toast("خطای خواندن هشدارها: " + friendlyDbError(error == null ? null : error.toException()));
             }
         };
 
@@ -647,12 +661,12 @@ public class MainActivity extends Activity {
             updates.put("updatedAt", System.currentTimeMillis());
             db.child("links").child(childUid).updateChildren(link).addOnCompleteListener(linkTask -> {
                 if (!linkTask.isSuccessful()) {
-                    toast("ثبت اتصال ناموفق بود: " + (linkTask.getException() == null ? "خطا" : linkTask.getException().getMessage()));
+                    toast("ثبت اتصال ناموفق بود: " + friendlyDbError(linkTask.getException()));
                     return;
                 }
                 db.child("devices").child(childUid).child("commands").updateChildren(updates)
                         .addOnSuccessListener(unused -> toast("دستور ارسال شد"))
-                        .addOnFailureListener(e -> toast("ارسال دستور ناموفق بود: " + (e.getMessage() == null ? "خطا" : e.getMessage())));
+                        .addOnFailureListener(e -> toast("ارسال دستور ناموفق بود: " + friendlyDbError(e)));
             });
         }, null);
     }
@@ -909,6 +923,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancelled(DatabaseError error) {
+                if (childStatus != null) childStatus.setText("خطای دیتابیس: " + friendlyDbError(error == null ? null : error.toException()));
             }
         };
         db.child("pairRequests").child(parentUid).child(uid).addValueEventListener(childRequestListener);
@@ -1064,6 +1079,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancelled(DatabaseError error) {
+                toast("خطای دیتابیس: " + friendlyDbError(error == null ? null : error.toException()));
             }
         };
         db.child("devices").child(uid).child("commands").addValueEventListener(childCommandsListener);
